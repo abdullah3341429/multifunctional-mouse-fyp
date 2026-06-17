@@ -1,0 +1,41 @@
+AIR MOUSE MODE
+- Wireless BLE cursor control — point and navigate from across the room, no desk needed
+- Natural wrist tilt maps directly to cursor movement, no learning curve required
+- Hardware reset button eliminates drift instantly — no menus, no interruption
+- Recognised as a standard HID mouse on any OS — zero drivers, zero setup
+- Built for presenters — scroll slides and annotate without returning to your keyboard
+
+
+SPACE MOUSE MODE
+- Full 6-DOF spatial control — pan, rotate, and tilt simultaneously in Blender or any 3D tool
+- Real-time quaternion streaming over Wi-Fi UDP at sub-10ms latency
+- Replaces dedicated $300+ 3D peripherals at a fraction of the cost
+- Live OLED display shows mode and connection status directly on the device
+
+
+
+
+PEN MOUSE MODE
+- PMW3610 optical sensor delivers high-precision 2D tracking in a pen-grip form factor
+- DPI adjustable from 200 to 3200 in increments of 200 via the onboard scroll wheel
+- Near-perfect tracking accuracy on standard opaque surfaces across tested DPI settings
+- Ergonomic pen body enables natural handwriting, sketching, and digital signing
+
+
+RESULTS
+- All four operational modes functioned correctly across repeated trials with no critical failures
+- Air Mouse and Space Mouse exhibited predictable IMU drift after ~2.5 minutes, fully corrected by a single hardware reset
+- AI Gesture Recognition achieved 96-100% classification accuracy across 5 gesture classes (n=100 trials)
+- Pen Mouse tracked with near-perfect accuracy on opaque surfaces across all tested DPI settings (200-3200)
+- Glass surface tracking degraded as expected for LED optical sensors — an accepted hardware limitation
+- Custom Tkinter testing suite automated data collection, eliminating manual bias from results
+
+
+
+FUTURE PLANS
+- Consolidate to a single custom-designed MCU to reduce form factor and power consumption
+- Integrate an absolute-orientation sensor (e.g. BNO055) to eliminate IMU drift without requiring manual resets
+- Upgrade to a laser optical sensor for reliable tracking on glass and reflective surfaces
+- Develop a dedicated cross-platform desktop application to replace the current Blender-specific UDP pipeline
+- Design a production-grade custom PCB to reduce assembly complexity and improve signal integrity
+- Explore commercial viability as an affordable alternative to high-end 3D input peripherals

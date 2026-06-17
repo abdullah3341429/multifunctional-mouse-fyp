@@ -1,0 +1,11 @@
+# Treat bundled third-party / generated libraries as vendored so that GitHub's
+# language statistics and diffs reflect the project's own source code.
+**/lib/** linguist-vendored
+**/edge-impulse-sdk/** linguist-generated
+*.pdf linguist-documentation
+
+# Normalise line endings for source
+*.cpp text
+*.h   text
+*.ino text
+*.py  text

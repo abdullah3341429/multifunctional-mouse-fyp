@@ -1,0 +1,193 @@
+import bpy
+import threading
+import socket
+import math
+from mathutils import Quaternion
+
+# ----------------------
+# USER CONFIG
+# ----------------------
+UDP_IP = "0.0.0.0"   
+UDP_PORT = 12345     
+
+base_alpha = 0.2         
+fast_alpha = 0.6         
+running = True
+
+# ----------------------
+# GLOBALS
+# ----------------------
+raw_quat = Quaternion((1, 0, 0, 0))      
+zero_quat = Quaternion((1, 0, 0, 0))     
+view_base_quat = Quaternion((1, 0, 0, 0)) 
+cam_base_quat = Quaternion((1, 0, 0, 0))
+
+obj_current_quat = Quaternion((1, 0, 0, 0))
+obj_offset_quat = Quaternion((1, 0, 0, 0))  # NEW: Remembers custom object offsets
+
+current_mode = 'OBJECT'  
+needs_tare_full = False   # B,1 -> Brutal resetting Tare
+needs_tare_soft = False   # B,2 -> Gentle mode-switch Tare
+blender_is_listening = False  
+
+# ----------------------
+# UDP LISTENER THREAD
+# ----------------------
+def process_data(data_str):
+    global raw_quat, needs_tare_full, needs_tare_soft, current_mode, blender_is_listening
+    try:
+        line = data_str.strip()
+        if not line: return
+        parts = line.split(",")
+
+        # WAKE / SLEEP TOGGLE
+        if parts[0] == "M":
+            if parts[1] == "1":
+                blender_is_listening = True
+                needs_tare_full = True 
+                print("Blender: ACTIVE (Space Mouse Mode)")
+            elif parts[1] == "0":
+                blender_is_listening = False
+                print("Blender: ASLEEP (2D Mouse Mode)")
+            return 
+
+        if parts[0] in ["Q", "B"] and not blender_is_listening:
+            blender_is_listening = True
+            needs_tare_full = True
+            print("Blender: Auto-Woke")
+
+        if not blender_is_listening:
+            return 
+
+        # BUTTONS
+        if parts[0] == "B" and parts[1] == "1":
+            needs_tare_full = True  # Brutal snap Tare
+            print("Tare Button Pressed! (Full Reset)")
+
+        elif parts[0] == "B" and parts[1] == "2":
+            current_mode = 'CAMERA' if current_mode == 'OBJECT' else 'OBJECT'
+            needs_tare_soft = True  # Gentle Mode-Switch Tare
+            print(f"Mode Switched: {current_mode}")
+
+        # QUATERNIONS
+        elif parts[0] == "Q" and len(parts) == 5:
+            w, x, y, z = float(parts[1]), float(parts[2]), float(parts[3]), float(parts[4])
+            raw_quat = Quaternion((w, x, y, z))
+            
+    except Exception as e:
+        pass
+
+def udp_listener_thread():
+    print(f"Starting UDP Listener on port {UDP_PORT}...")
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind((UDP_IP, UDP_PORT))
+    sock.settimeout(1.0) 
+    
+    while running:
+        try:
+            data, addr = sock.recvfrom(1024) 
+            process_data(data.decode("utf-8"))
+        except socket.timeout:
+            continue
+        except Exception as e:
+            print(f"UDP Error: {e}")
+            break
+            
+    sock.close()
+
+threading.Thread(target=udp_listener_thread, daemon=True).start()
+
+# ----------------------
+# 3D UPDATE LOOP
+# ----------------------
+def get_3d_region():
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type == 'VIEW_3D':
+                return area.spaces.active.region_3d
+    return None
+
+def update_object():
+    global zero_quat, view_base_quat, cam_base_quat, raw_quat, current_mode
+    global obj_current_quat, obj_offset_quat, needs_tare_full, needs_tare_soft, blender_is_listening
+    
+    if not blender_is_listening:
+        return 0.01
+
+    region_3d = get_3d_region()
+    if not region_3d:
+        return 0.01
+
+    # ---- 1. FULL TARE (L+R Squeeze) ----
+    # Destroys any saved offsets and completely snaps the object to the camera face
+    if needs_tare_full:
+        zero_quat = raw_quat.copy()
+        
+        if current_mode == 'OBJECT':
+            cam_quat = region_3d.view_matrix.inverted().to_quaternion()
+            screen_correction = Quaternion((1, 0, 0), math.radians(-90))
+            view_base_quat = cam_quat @ screen_correction
+            obj_offset_quat = Quaternion((1, 0, 0, 0)) # Wipe history!
+        elif current_mode == 'CAMERA':
+            cam_base_quat = region_3d.view_rotation.copy()
+            
+        needs_tare_full = False
+        needs_tare_soft = False # Handled
+
+    # ---- 2. SOFT TARE (Mode Switch Button) ----
+    # Preserves the object's current rotation when switching back into Object Mode
+    elif needs_tare_soft:
+        zero_quat = raw_quat.copy()
+        
+        if current_mode == 'OBJECT':
+            cam_quat = region_3d.view_matrix.inverted().to_quaternion()
+            screen_correction = Quaternion((1, 0, 0), math.radians(-90))
+            view_base_quat = cam_quat @ screen_correction
+            
+            obj = bpy.context.active_object
+            if obj:
+                if obj.rotation_mode != 'QUATERNION':
+                    obj.rotation_mode = 'QUATERNION'
+                obj_current_quat = obj.rotation_quaternion.copy()
+                
+                # Calculate the difference between the camera view and the object's current
+                # state, and store it as a permanent offset!
+                obj_offset_quat = view_base_quat.inverted() @ obj_current_quat
+                
+        elif current_mode == 'CAMERA':
+            cam_base_quat = region_3d.view_rotation.copy()
+            
+        needs_tare_soft = False
+
+    # ---- 3. APPLY ROTATION ----
+    sensor_delta = zero_quat.rotation_difference(raw_quat)
+
+    if current_mode == 'OBJECT':
+        obj = bpy.context.active_object
+        if obj:
+            # Map hand rotation to the view, then multiply by the saved offset history!
+            target_quat = view_base_quat @ sensor_delta @ obj_offset_quat
+            
+            if obj.rotation_mode != 'QUATERNION':
+                obj.rotation_mode = 'QUATERNION'
+                
+            diff = obj_current_quat.rotation_difference(target_quat)
+            alpha = base_alpha if diff.angle < 0.05 else fast_alpha
+            
+            obj_current_quat = obj_current_quat.slerp(target_quat, alpha)
+            obj.rotation_quaternion = obj_current_quat
+
+    elif current_mode == 'CAMERA':
+        w, x, y, z = sensor_delta
+        cam_delta = Quaternion((w, x, z, -y)) 
+        target_cam_quat = cam_base_quat @ cam_delta.inverted()
+        
+        diff = region_3d.view_rotation.rotation_difference(target_cam_quat)
+        alpha = base_alpha if diff.angle < 0.05 else fast_alpha
+        region_3d.view_rotation = region_3d.view_rotation.slerp(target_cam_quat, alpha)
+
+    return 0.01
+
+if bpy.app.timers.is_registered(update_object):
+    bpy.app.timers.unregister(update_object)
+bpy.app.timers.register(update_object)

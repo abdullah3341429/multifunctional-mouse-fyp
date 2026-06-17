@@ -1,0 +1,67 @@
+flowchart LR
+    %% Custom Professional Colors
+    classDef mcu fill:#1e81b0,stroke:#03396c,stroke-width:3px,color:#fff,font-weight:bold
+    classDef sensor fill:#e28743,stroke:#873e23,stroke-width:2px,color:#fff
+    classDef power fill:#eab676,stroke:#b5651d,stroke-width:2px,color:#000
+    classDef pc fill:#76b5c5,stroke:#063970,stroke-width:3px,color:#fff,font-weight:bold
+    classDef ai fill:#8e44ad,stroke:#5e3370,stroke-width:2px,color:#fff
+    
+    subgraph Device ["📦 Custom PCB / Mouse Enclosure"]
+        direction LR
+        
+        %% Column 1: Sensors
+        subgraph Inputs ["Physical Inputs"]
+            direction TB
+            OPT["PMW3610 Optical"]:::sensor
+            IMU["MPU6050 IMU"]:::sensor
+            BTN["Tactile Buttons"]:::sensor
+        end
+        
+        %% Column 2: The Core
+        ESPA["ESP32-A (Brain)"]:::mcu
+        AI{"Edge Impulse Model"}:::ai
+        ESPB["ESP32-B (Relay)"]:::mcu
+        
+        %% Column 3: UI
+        OLED["0.91 Inch OLED"]:::sensor
+        
+        %% Power Subsystem
+        subgraph Power ["Power Subsystem"]
+            direction LR
+            BAT[("3.7V LiPo Battery")]:::power
+            MT["MT3608 Boost"]:::power
+            MAX["MAX1704x Fuel"]:::power
+            BAT -->|"3.7V"| MT
+            BAT -->|"Reading"| MAX
+        end
+
+        %% Link Sensors to ESP-A
+        OPT -- "SPI" --> ESPA
+        IMU -- "I2C" --> ESPA
+        BTN -- "GPIO" --> ESPA
+        
+        %% Internal ESP-A Logic
+        ESPA <-->|"Inference"| AI
+        
+        %% UART Bridge
+        ESPA == "UART Bridge (115200)" ==> ESPB
+        
+        %% Power to Chips
+        MT -. "5.0V" .-> ESPA
+        MT -. "5.0V" .-> ESPB
+        MAX -- "I2C (SOC%)" --> ESPB
+        
+        %% UI Link
+        ESPB -- "I2C" --> OLED
+    end
+
+    %% Column 4: Host PC
+    subgraph Host ["💻 Host PC Environment"]
+        direction TB
+        OS["Windows / MacOS"]:::pc
+        BL["Blender 3D Software"]:::pc
+    end
+
+    %% Wireless Output Links
+    ESPA -.->|"BLE (HID Keyboard/Mouse)"| OS
+    ESPB -.->|"Wi-Fi UDP (Port 12345)"| BL
